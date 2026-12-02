@@ -27,6 +27,10 @@ export async function GET() {
           ? "atlas_vector_search"
           : "cosine_similarity_fallback",
       },
+      storage: {
+        adapter: env.storageAdapter,
+        blobConfigured: env.hasBlobConfig(),
+      },
     },
     { status: dbPing.ok ? 200 : 503 }
   );

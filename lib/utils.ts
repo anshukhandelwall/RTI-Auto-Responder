@@ -1,16 +1,8 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import crypto from "crypto";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
-}
-
-export function generateApplicationNumber(): string {
-  const year = new Date().getFullYear();
-  const randomPart = crypto.randomBytes(3).toString("hex").toUpperCase();
-  const timestampSuffix = String(Date.now()).slice(-4);
-  return `RTI-${year}-${timestampSuffix}${randomPart}`;
 }
 
 export function formatDate(date: string | Date): string {

@@ -24,9 +24,17 @@ export async function connectToDatabase(): Promise<typeof mongoose> {
     return cached.conn;
   }
 
+  if (
+    mongoose.connection.readyState === 0 ||
+    mongoose.connection.readyState === 3
+  ) {
+    cached.conn = null;
+    cached.promise = null;
+  }
+
   if (!env.hasMongoConfig()) {
     throw new Error(
-      "MONGODB_URI is not configured. Please add your MongoDB Atlas connection string to .env.local."
+      "MONGODB_URI is not configured. Please add your MongoDB Atlas connection string."
     );
   }
 
@@ -38,7 +46,7 @@ export async function connectToDatabase(): Promise<typeof mongoose> {
       .connect(uri, {
         dbName,
         bufferCommands: false,
-        maxPoolSize: 10,
+        maxPoolSize: 5,
         serverSelectionTimeoutMS: 8000,
         socketTimeoutMS: 20000,
       })
@@ -47,6 +55,7 @@ export async function connectToDatabase(): Promise<typeof mongoose> {
       })
       .catch((error: unknown) => {
         cached.promise = null;
+        cached.conn = null;
         const message =
           error instanceof Error ? error.message : "Unknown MongoDB connection error";
         throw new Error(`Failed to connect to MongoDB Atlas (${dbName}): ${message}`);

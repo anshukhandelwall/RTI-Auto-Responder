@@ -6,10 +6,25 @@ import { RTI_CATEGORIES } from "@/types/rti";
 function getGeminiClient(): GoogleGenAI {
   if (!env.hasGeminiConfig()) {
     throw new Error(
-      "GEMINI_API_KEY is not configured. Please add your Google Gemini API key to .env.local."
+      "GEMINI_API_KEY is not configured. Please add your Google Gemini API key."
     );
   }
   return new GoogleGenAI({ apiKey: env.geminiApiKey });
+}
+
+function handleGeminiError(error: unknown, context: string): never {
+  const raw = error instanceof Error ? error.message : String(error);
+  if (raw.includes("429") || raw.includes("RESOURCE_EXHAUSTED")) {
+    throw new Error(
+      `Gemini AI rate limit reached during ${context}. Please retry in a few moments.`
+    );
+  }
+  if (raw.includes("API_KEY") || raw.includes("401") || raw.includes("403")) {
+    throw new Error(
+      `Gemini AI authentication failed during ${context}. Verify GEMINI_API_KEY on the server.`
+    );
+  }
+  throw new Error(`Gemini AI failed during ${context}: ${raw}`);
 }
 
 export interface DepartmentOption {
@@ -65,35 +80,40 @@ Analyze the RTI request and return JSON with:
 - confidenceScore: number between 0 and 1
 - reasoning: 1-3 sentences explaining why this department and category were selected.`;
 
-  const response = await ai.models.generateContent({
-    model: env.geminiChatModel,
-    contents: prompt,
-    config: {
-      temperature: 0.1,
-      responseMimeType: "application/json",
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          category: { type: Type.STRING },
-          keywords: { type: Type.ARRAY, items: { type: Type.STRING } },
-          recommendedDepartmentCode: { type: Type.STRING },
-          recommendedDepartmentName: { type: Type.STRING },
-          confidenceScore: { type: Type.NUMBER },
-          reasoning: { type: Type.STRING },
+  let text: string | undefined;
+  try {
+    const response = await ai.models.generateContent({
+      model: env.geminiChatModel,
+      contents: prompt,
+      config: {
+        temperature: 0.1,
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            category: { type: Type.STRING },
+            keywords: { type: Type.ARRAY, items: { type: Type.STRING } },
+            recommendedDepartmentCode: { type: Type.STRING },
+            recommendedDepartmentName: { type: Type.STRING },
+            confidenceScore: { type: Type.NUMBER },
+            reasoning: { type: Type.STRING },
+          },
+          required: [
+            "category",
+            "keywords",
+            "recommendedDepartmentCode",
+            "recommendedDepartmentName",
+            "confidenceScore",
+            "reasoning",
+          ],
         },
-        required: [
-          "category",
-          "keywords",
-          "recommendedDepartmentCode",
-          "recommendedDepartmentName",
-          "confidenceScore",
-          "reasoning",
-        ],
       },
-    },
-  });
+    });
+    text = response.text;
+  } catch (err) {
+    handleGeminiError(err, "RTI classification");
+  }
 
-  const text = response.text;
   if (!text) {
     throw new Error("Gemini returned an empty classification response.");
   }
@@ -110,12 +130,17 @@ export async function generateEmbedding(text: string): Promise<number[]> {
   const ai = getGeminiClient();
   const cleanText = text.replace(/\u0000/g, "").slice(0, 8000);
 
-  const response = await ai.models.embedContent({
-    model: env.geminiEmbeddingModel,
-    contents: cleanText,
-  });
+  let values: number[] | undefined;
+  try {
+    const response = await ai.models.embedContent({
+      model: env.geminiEmbeddingModel,
+      contents: cleanText,
+    });
+    values = response.embeddings?.[0]?.values;
+  } catch (err) {
+    handleGeminiError(err, "embedding generation");
+  }
 
-  const values = response.embeddings?.[0]?.values;
   if (!values || values.length === 0) {
     throw new Error("Gemini embedding API returned an empty embedding vector.");
   }
@@ -193,27 +218,32 @@ Return JSON with:
 - draftContent: structured formal RTI draft response text
 - missingInformation: array of specific items/records the officer must verify or fill in before approving`;
 
-  const response = await ai.models.generateContent({
-    model: env.geminiChatModel,
-    contents: prompt,
-    config: {
-      temperature: 0.2,
-      responseMimeType: "application/json",
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          draftContent: { type: Type.STRING },
-          missingInformation: {
-            type: Type.ARRAY,
-            items: { type: Type.STRING },
+  let text: string | undefined;
+  try {
+    const response = await ai.models.generateContent({
+      model: env.geminiChatModel,
+      contents: prompt,
+      config: {
+        temperature: 0.2,
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            draftContent: { type: Type.STRING },
+            missingInformation: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+            },
           },
+          required: ["draftContent", "missingInformation"],
         },
-        required: ["draftContent", "missingInformation"],
       },
-    },
-  });
+    });
+    text = response.text;
+  } catch (err) {
+    handleGeminiError(err, "draft generation");
+  }
 
-  const text = response.text;
   if (!text) {
     throw new Error("Gemini returned an empty draft response.");
   }

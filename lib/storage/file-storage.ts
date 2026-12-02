@@ -1,6 +1,7 @@
 import fs from "fs/promises";
 import path from "path";
 import crypto from "crypto";
+import { put, get } from "@vercel/blob";
 import { env } from "@/lib/env";
 
 const ALLOWED_EXTENSIONS = new Set([".pdf", ".jpg", ".jpeg", ".png"]);
@@ -16,6 +17,7 @@ function matchesFileSignature(buffer: Buffer, ext: string): boolean {
   if (ext === ".pdf") {
     // %PDF-
     return (
+      buffer.length >= 5 &&
       buffer[0] === 0x25 &&
       buffer[1] === 0x50 &&
       buffer[2] === 0x44 &&
@@ -58,9 +60,9 @@ export interface StoredFileResult {
 }
 
 /**
- * Validates and persists an uploaded file using the configured storage adapter.
- * Local development adapter stores files outside `public/` so they are never
- * accessible via unauthenticated static URLs.
+ * Validates and persists an uploaded document.
+ * - Production / Vercel: stores in Vercel Blob with `access: "private"` (never public).
+ * - Local development: stores outside `public/` in `LOCAL_UPLOAD_DIR`.
  */
 export async function saveUploadedDocument(
   file: File
@@ -76,7 +78,9 @@ export async function saveUploadedDocument(
     );
   }
 
-  const originalName = path.basename(file.name).replace(/[^a-zA-Z0-9._-]/g, "_");
+  const originalName = path
+    .basename(file.name)
+    .replace(/[^a-zA-Z0-9._-]/g, "_");
   const ext = path.extname(originalName).toLowerCase();
 
   if (!ALLOWED_EXTENSIONS.has(ext)) {
@@ -103,9 +107,36 @@ export async function saveUploadedDocument(
   const id = crypto.randomUUID();
   const storedName = `${id}${ext}`;
 
-  if (env.storageAdapter !== "local") {
+  if (env.storageAdapter === "vercel_blob") {
+    const token = env.blobReadWriteToken;
+    if (!token) {
+      throw new Error(
+        "BLOB_READ_WRITE_TOKEN is required for Vercel Blob private storage."
+      );
+    }
+
+    const blobPathname = `rti-documents/${storedName}`;
+    const blob = await put(blobPathname, buffer, {
+      access: "private",
+      contentType: file.type,
+      addRandomSuffix: false,
+      token,
+    });
+
+    return {
+      id,
+      originalName,
+      storedName,
+      mimeType: file.type,
+      sizeBytes: buffer.length,
+      storageKey: blob.pathname,
+      uploadedAt: new Date(),
+    };
+  }
+
+  if (env.isVercel) {
     throw new Error(
-      `Storage adapter "${env.storageAdapter}" requires cloud credentials. Set STORAGE_ADAPTER=local for local development or configure an S3/GCS adapter.`
+      "Local filesystem storage cannot be used on Vercel. Configure STORAGE_ADAPTER=vercel_blob and BLOB_READ_WRITE_TOKEN."
     );
   }
 
@@ -125,7 +156,36 @@ export async function saveUploadedDocument(
   };
 }
 
+/**
+ * Reads a stored private document from Vercel Blob (or local dev storage).
+ * Access control must be verified by the caller before invoking this function.
+ */
 export async function readStoredDocument(storageKey: string): Promise<Buffer> {
+  const isBlobKey =
+    storageKey.startsWith("rti-documents/") || storageKey.startsWith("https://");
+
+  if (isBlobKey || env.storageAdapter === "vercel_blob") {
+    const token = env.blobReadWriteToken;
+    if (!token) {
+      throw new Error(
+        "BLOB_READ_WRITE_TOKEN is required to read private documents from Vercel Blob."
+      );
+    }
+
+    const result = await get(storageKey, {
+      access: "private",
+      token,
+      useCache: false,
+    });
+
+    if (!result || !result.stream) {
+      throw new Error("Document not found in private cloud storage.");
+    }
+
+    const arrayBuffer = await new Response(result.stream).arrayBuffer();
+    return Buffer.from(arrayBuffer);
+  }
+
   const safeKey = path.basename(storageKey);
   const uploadRoot = path.resolve(process.cwd(), env.localUploadDir);
   const targetPath = path.join(uploadRoot, safeKey);

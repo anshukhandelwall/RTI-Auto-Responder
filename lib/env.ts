@@ -2,7 +2,7 @@ export function getRequiredEnv(name: string): string {
   const value = process.env[name]?.trim();
   if (!value) {
     throw new Error(
-      `Missing required environment variable: ${name}. Please configure it in .env.local.`
+      `Missing required environment variable: ${name}. Please configure it in your environment.`
     );
   }
   return value;
@@ -14,6 +14,12 @@ export function getOptionalEnv(name: string, fallback: string): string {
 }
 
 export const env = {
+  get isProduction(): boolean {
+    return process.env.NODE_ENV === "production";
+  },
+  get isVercel(): boolean {
+    return process.env.VERCEL === "1" || Boolean(process.env.VERCEL_ENV);
+  },
   get mongodbUri(): string {
     return getRequiredEnv("MONGODB_URI");
   },
@@ -36,16 +42,34 @@ export const env = {
     return getOptionalEnv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001");
   },
   get jwtSecret(): string {
-    return getOptionalEnv(
-      "JWT_SECRET",
-      "dev-fallback-secret-do-not-use-in-production-32chars"
-    );
+    const secret = process.env.JWT_SECRET?.trim();
+    if (secret) {
+      if (this.isProduction && secret.length < 32) {
+        throw new Error(
+          "JWT_SECRET must be at least 32 characters in production."
+        );
+      }
+      return secret;
+    }
+    if (this.isProduction) {
+      throw new Error(
+        "Missing required environment variable: JWT_SECRET in production."
+      );
+    }
+    return "dev-fallback-secret-do-not-use-in-production-32chars";
   },
   get sessionCookieName(): string {
     return getOptionalEnv("SESSION_COOKIE_NAME", "rti_session");
   },
-  get storageAdapter(): string {
-    return getOptionalEnv("STORAGE_ADAPTER", "local");
+  get blobReadWriteToken(): string {
+    return process.env.BLOB_READ_WRITE_TOKEN?.trim() || "";
+  },
+  get storageAdapter(): "vercel_blob" | "local" {
+    const configured = process.env.STORAGE_ADAPTER?.trim().toLowerCase();
+    if (configured === "vercel_blob") return "vercel_blob";
+    if (configured === "local") return "local";
+    if (this.blobReadWriteToken || this.isVercel) return "vercel_blob";
+    return "local";
   },
   get localUploadDir(): string {
     return getOptionalEnv("LOCAL_UPLOAD_DIR", "./storage/uploads");
@@ -59,5 +83,8 @@ export const env = {
   },
   hasGeminiConfig(): boolean {
     return Boolean(process.env.GEMINI_API_KEY?.trim());
+  },
+  hasBlobConfig(): boolean {
+    return Boolean(this.blobReadWriteToken);
   },
 };

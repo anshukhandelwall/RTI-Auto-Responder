@@ -9,7 +9,7 @@ import { SystemSettingModel } from "@/models/SystemSetting";
 import { submitRtiSchema } from "@/validators/rti";
 import { escapeRegex, sanitizeMongoInput } from "@/lib/security/sanitize";
 import { saveUploadedDocument } from "@/lib/storage/file-storage";
-import { generateApplicationNumber } from "@/lib/utils";
+import { generateApplicationNumber } from "@/lib/security/id";
 import { classifyRtiApplication } from "@/services/gemini.service";
 import { upsertApplicationEmbedding } from "@/services/semantic-search.service";
 import { logAuditEvent } from "@/services/audit.service";

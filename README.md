@@ -73,8 +73,16 @@ Visit `http://localhost:3000` and check `/api/health` to verify database ping la
 
 ---
 
-## 4. Production Deployment
+## 4. Production Deployment (Vercel + GitHub + MongoDB Atlas)
 
-1. Set all environment variables from `.env.example` in your hosting provider (Vercel, Railway, Render, or Docker).
-2. For production file storage, replace the local adapter in `lib/storage/file-storage.ts` with an S3 / Google Cloud Storage private bucket adapter (never store private citizen documents in `public/`).
-3. Run `npm run build` and `npm start`.
+1. **GitHub:** Push your repository (`https://github.com/anshukhandelwall/RTI-Auto-Responder`) without `.env.local` (already gitignored).
+2. **Vercel Project:** Import the GitHub repository into Vercel.
+3. **Vercel Blob (Private Document Storage):**
+   - In your Vercel project dashboard, go to **Storage -> Create Database -> Blob** (select **Private** access).
+   - Connect the Blob store to your project; Vercel will automatically set `BLOB_READ_WRITE_TOKEN`.
+   - Set `STORAGE_ADAPTER=vercel_blob`.
+4. **MongoDB Atlas Network Access:**
+   - In MongoDB Atlas **Network Access**, allow `0.0.0.0/0` (or Vercel's static IPs if on Enterprise) so Vercel serverless functions can connect.
+5. **Vercel Environment Variables:**
+   - Set `MONGODB_URI`, `MONGODB_DB_NAME`, `MONGODB_VECTOR_SEARCH_ENABLED`, `MONGODB_VECTOR_INDEX_NAME`, `GEMINI_API_KEY`, `GEMINI_CHAT_MODEL`, `GEMINI_EMBEDDING_MODEL`, `JWT_SECRET` (64-char random hex), `SESSION_COOKIE_NAME`, `NEXT_PUBLIC_APP_NAME`, `NEXT_PUBLIC_APP_URL`, `STORAGE_ADAPTER=vercel_blob`, `BLOB_READ_WRITE_TOKEN`, and `MAX_FILE_SIZE_MB=5`.
+6. **Deploy:** Trigger a production deployment on Vercel and verify `/api/health` returns `"status": "healthy"`.
