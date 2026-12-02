@@ -1,36 +1,80 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# AI-Powered RTI Auto-Responder for Government Departments
 
-## Getting Started
+A production-quality full-stack Next.js (App Router + TypeScript), MongoDB Atlas, and Google Gemini AI platform for managing Right to Information (RTI Act, 2005) applications across Citizens, Government Public Information Officers (PIOs), and Super Administrators.
 
-First, run the development server:
+---
+
+## Architecture & Key Features
+
+- **Frontend:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, Lucide Icons, Recharts.
+- **Backend:** Next.js Route Handlers (`app/api/**`), Zod validation, sliding-window rate limiting, NoSQL injection sanitization, Next.js `proxy.ts` RBAC route protection.
+- **Database:** MongoDB Atlas (`rti_auto_responder`) via Mongoose with 9 collections (`users`, `departments`, `rtiApplications`, `rtiResponses`, `aiDrafts`, `notifications`, `auditLogs`, `documentEmbeddings`, `systemSettings`), unique & compound indexes.
+- **AI & Semantic Search (Google Gemini):**
+  - Automatic RTI categorization, keyword extraction, department recommendation, confidence score, and reasoning (`gemini-2.5-flash`).
+  - Vector embeddings (`text-embedding-004`) stored in `documentEmbeddings`.
+  - **MongoDB Atlas Vector Search** (`$vectorSearch`) when `MONGODB_VECTOR_SEARCH_ENABLED=true`, with a clearly identified **cosine similarity fallback** over MongoDB-stored embeddings when Atlas Vector Search is not enabled.
+  - AI Draft Generation with explicit `missingInformation` flags, mandatory disclaimer, prompt-injection delimiters, and **100% human-in-the-loop officer approval**.
+- **File Upload Security:** Supports PDF, JPG, JPEG, PNG (max 5 MB), validated by extension, MIME type, and magic-byte file signature. Stored outside `public/` via local adapter (`STORAGE_ADAPTER=local`) and served only through authenticated RBAC-checked `/api/files/[applicationId]/[fileId]`.
+
+---
+
+## 1. Environment Setup
+
+Copy `.env.example` to `.env.local` (already created) and configure your credentials:
+
+```env
+MONGODB_URI=mongodb+srv://<username>:<password>@<cluster>.mongodb.net/?retryWrites=true&w=majority
+MONGODB_DB_NAME=rti_auto_responder
+GEMINI_API_KEY=<your-google-ai-studio-gemini-api-key>
+JWT_SECRET=<64-char-random-hex-secret>
+```
+
+### Obtaining MongoDB Atlas Connection String
+1. Sign in to [MongoDB Atlas](https://cloud.mongodb.com/).
+2. Create or select a cluster, then go to **Database Access** (create a DB user) and **Network Access** (allow your IP or `0.0.0.0/0` for cloud deployments).
+3. Click **Connect -> Drivers -> Node.js** and copy the `mongodb+srv://...` connection string into `MONGODB_URI` in `.env.local`.
+
+### Optional: Enabling MongoDB Atlas Vector Search
+1. In Atlas, open your `rti_auto_responder` database -> `documentEmbeddings` collection -> **Atlas Search -> Create Search Index -> JSON Editor**.
+2. Paste the configuration from `lib/db/vector-index.json` (index name: `rti_vector_index`, 768 dimensions, cosine similarity).
+3. Set `MONGODB_VECTOR_SEARCH_ENABLED=true` in `.env.local`.
+4. If left `false`, the system automatically uses `cosine_similarity_fallback` over MongoDB-stored embeddings.
+
+---
+
+## 2. Database Initialization & Seeding
+
+Run the following commands after configuring `MONGODB_URI` in `.env.local`:
+
+```bash
+# 1. Ping MongoDB Atlas, create all collections, sync indexes, and verify CRUD
+npm run db:init
+
+# 2. Seed 10 Indian government departments, Super Admin, 4 Officers, 5 Citizens, and sample RTIs
+npm run db:seed
+```
+
+### Development Demo Accounts (from `.env.local` / `.env.example`)
+- **Super Admin:** `admin@govrti.gov.in` / `SEED_ADMIN_PASSWORD` (default dev: `ChangeMeAdmin@2026`)
+- **Officers:** `officer.pwd@govrti.gov.in`, `officer.health@govrti.gov.in`, `officer.edu@govrti.gov.in`, `officer.municipal@govrti.gov.in` / `SEED_OFFICER_PASSWORD` (default dev: `ChangeMeOfficer@2026`)
+- **Citizens:** `aarav.patel@example.in`, `priya.nair@example.in`, etc. / `SEED_CITIZEN_PASSWORD` (default dev: `ChangeMeCitizen@2026`)
+
+> **Important:** Change all `SEED_*_PASSWORD` values and `JWT_SECRET` before deploying to staging or production.
+
+---
+
+## 3. Running Locally
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Visit `http://localhost:3000` and check `/api/health` to verify database ping latency and AI configuration status.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+---
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## 4. Production Deployment
 
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. Set all environment variables from `.env.example` in your hosting provider (Vercel, Railway, Render, or Docker).
+2. For production file storage, replace the local adapter in `lib/storage/file-storage.ts` with an S3 / Google Cloud Storage private bucket adapter (never store private citizen documents in `public/`).
+3. Run `npm run build` and `npm start`.
